@@ -454,6 +454,10 @@ jobs:
           cd common
           wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/cve-2026-43499-rtmutex-6.1.patch
           patch -p1 -F 3 < cve-2026-43499-rtmutex-6.1.patch
+          # 一加的 sched_ext 移植在 scx_pre_fork() 里为每个进程/线程 kmalloc 一个实体，却从不释放，
+          # 每次 fork 漏一个 kmalloc-256 对象（开机 4 天约 1.2 GB）。打不上就停止构建。
+          wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/fix-scx-entity-leak-6.1.patch
+          patch -p1 -F 3 < fix-scx-entity-leak-6.1.patch
           
       - name: 启用网络功能增强优化配置
         if: inputs.better_net

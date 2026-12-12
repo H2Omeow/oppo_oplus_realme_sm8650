@@ -1,0 +1,48 @@
+sched/ext: free the sched_ext_entity allocated in scx_pre_fork()
+
+The OnePlus 6.1 sched_ext backport keeps the entity out of task_struct and
+allocates it with kmalloc() in scx_pre_fork(), but nothing frees it. Every
+fork and every thread creation leaks one kmalloc-256 object (measured on
+6.1.118, OnePlusOSS oneplus/sm8650_b_16.0.0_oneplus12).
+
+Free it where upstream's embedded entity would die with the task: at the end
+of sched_ext_free(), and in scx_cancel_fork() for forks that fail after
+sched_fork(), since free_task() never reaches sched_ext_free().
+
+--- a/kernel/sched/ext.c
++++ b/kernel/sched/ext.c
+@@ -2348,15 +2348,22 @@
+ 
+ void scx_cancel_fork(struct task_struct *p)
+ {
+-	if (scx_enabled())
++	if (scx_enabled() && p->scx)
+ 		scx_ops_disable_task(p);
+ 	percpu_up_read(&scx_fork_rwsem);
++
++	/* the fork failed: free_task() will not reach sched_ext_free() */
++	kfree(p->scx);
++	p->scx = NULL;
+ }
+ 
+ void sched_ext_free(struct task_struct *p)
+ {
+ 	unsigned long flags;
+ 
++	if (!p->scx)
++		return;
++
+ 	spin_lock_irqsave(&scx_tasks_lock, flags);
+ 	list_del_init(&p->scx->tasks_node);
+ 	spin_unlock_irqrestore(&scx_tasks_lock, flags);
+@@ -2373,6 +2380,10 @@
+ 		scx_ops_disable_task(p);
+ 		task_rq_unlock(rq, p, &rf);
+ 	}
++
++	/* allocated in scx_pre_fork(); upstream embeds it in task_struct */
++	kfree(p->scx);
++	p->scx = NULL;
+ }
+ 
+ static void prio_changed_scx(struct rq *rq, struct task_struct *p, int oldprio)
